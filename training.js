@@ -29,6 +29,15 @@
     }
   }
 
+  // Automatic colours follow the regular Mon/Wed/Fri sequence, anchored on 30 Nov.
+  function automaticJersey(monday, id) {
+    const slots = ['oliver-football-mon', 'oliver-football-wed', 'oliver-athletics-fri'];
+    const slot = slots.indexOf(id);
+    const week = (Date.parse(monday) - Date.parse('2026-11-30')) / 604800000;
+    if (slot < 0 || !Number.isInteger(week) || week < 0) return null;
+    return (week * 3 + slot) % 2 === 0 ? 'red' : 'blue';
+  }
+
   function readPlan(monday) {
     const { recurring, weeks } = loadChanges();
     return Object.entries({ ...defaults, ...recurring, ...weeks[monday] })
@@ -36,7 +45,12 @@
         && Number.isInteger(session.day) && session.day >= 0 && session.day < weekdays.length
         && isTime(session.start) && isTime(session.end) && session.start < session.end
         && typeof session.type === 'string' && typeof session.venue === 'string')
-      .map(([id, session]) => ({ ...session, id, from: minuteOfDay(session.start), to: minuteOfDay(session.end) }))
+      .map(([id, session]) => {
+        const auto = session.player === 'oliver' ? automaticJersey(monday, id) : null;
+        const override = session.jerseyOverride ?? (Object.hasOwn(weeks[monday] || {}, id) || Object.hasOwn(recurring, id));
+        return { ...session, id, jersey: auto !== null && !override ? auto : session.jersey,
+          jerseyAutomatic: auto !== null && !override, from: minuteOfDay(session.start), to: minuteOfDay(session.end) };
+      })
       .sort((a, b) => a.day - b.day || a.from - b.from || a.to - b.to);
   }
 
@@ -148,7 +162,7 @@
       <input id="training-venue" name="venue" type="text" list="training-venues" maxlength="80">
       <datalist id="training-venues"><option>Klokan</option><option>ZŠ Javorka</option></datalist>
       <div class="row"><div><label for="training-jersey">Dres</label><select id="training-jersey" name="jersey">
-        <option value="">Bez dresu</option><option value="blue">Modrý</option><option value="red">Červený</option></select></div>
+        <option value="auto">Automaticky</option><option value="">Bez dresu</option><option value="blue">Modrý</option><option value="red">Červený</option></select></div>
       <div><label for="training-scope">Platnosť zmeny</label><select id="training-scope" name="scope">
         <option value="week">Iba tento týždeň</option><option value="recurring">Každý týždeň</option></select></div></div>
       <p class="training-error" role="alert" hidden></p>
@@ -197,7 +211,7 @@
       fields.end.value = session?.end ?? '18:00';
       fields.type.value = session?.type ?? '';
       fields.venue.value = session?.venue ?? '';
-      fields.jersey.value = session?.jersey ?? '';
+      fields.jersey.value = session?.jerseyAutomatic ? 'auto' : (session?.jersey ?? '');
       remove.hidden = !session;
       dialog.showModal();
     }
@@ -234,7 +248,8 @@
       }
       saveChange({
         player: entry.player, day: Number(entry.day), start: entry.start, end: entry.end,
-        type: entry.type.trim(), venue: entry.venue.trim(), jersey: entry.jersey
+        type: entry.type.trim(), venue: entry.venue.trim(), jersey: entry.jersey === 'auto' ? '' : entry.jersey,
+        jerseyOverride: entry.jersey !== 'auto'
       });
     });
     remove.addEventListener('click', () => {
