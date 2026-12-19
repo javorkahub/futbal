@@ -41,10 +41,20 @@
   function readPlan(monday) {
     const { recurring, weeks } = loadChanges();
     return Object.entries({ ...defaults, ...recurring, ...weeks[monday] })
-      .filter(([, session]) => session && players.includes(session.player)
-        && Number.isInteger(session.day) && session.day >= 0 && session.day < weekdays.length
-        && isTime(session.start) && isTime(session.end) && session.start < session.end
-        && typeof session.type === 'string' && typeof session.venue === 'string')
+      .filter(([, session]) => {
+        if (!session || !players.includes(session.player)
+          || !Number.isInteger(session.day) || session.day < 0 || session.day >= weekdays.length
+          || !isTime(session.start) || !isTime(session.end) || session.start >= session.end
+          || typeof session.type !== 'string' || typeof session.venue !== 'string') return false;
+        const date = new Date(monday + 'T00:00:00Z');
+        date.setUTCDate(date.getUTCDate() + session.day);
+        const sessionDate = date.toISOString().slice(0, 10);
+        // Christmas and New Year break: no activities from 22 Dec through 11 Jan inclusive.
+        if (sessionDate >= '2026-12-22' && sessionDate <= '2027-01-11') return false;
+        // On 21 Dec only Oliver has training; Tomáš's regular Monday session is cancelled.
+        if (sessionDate === '2026-12-21' && session.player === 'tomas') return false;
+        return true;
+      })
       .map(([id, session]) => {
         const auto = session.player === 'oliver' ? automaticJersey(monday, id) : null;
         const override = session.jerseyOverride ?? (Object.hasOwn(weeks[monday] || {}, id) || Object.hasOwn(recurring, id));
